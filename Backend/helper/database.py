@@ -38,6 +38,13 @@ _count_cache = BoundedDict(500)
 
 
 class Database:
+
+    def get_database_name(self, index: int) -> str:
+        if index == 0:
+            return "Anime F Anime Storage"
+        return "Flex Anime Storage"
+
+    def __init__(self, db_name: str = "dbFyvio"):
     def __init__(self, db_name: str = "dbFyvio"):
         self.db_uris = Telegram.DATABASE
         self.db_name = db_name
@@ -56,7 +63,7 @@ class Database:
                 client = motor.motor_asyncio.AsyncIOMotorClient(uri)
                 db_key = "tracking" if index == 0 else f"storage_{index}"
                 self.clients[db_key] = client
-                self.dbs[db_key] = client[self.db_name]
+                self.dbs[db_key] = client[self.get_database_name(index)]
                 db_type = "Tracking" if index == 0 else f"Storage {index}"
 
                 masked_uri = re.sub(r"://(.*?):.*?@", r"://\1:*****@", uri)
