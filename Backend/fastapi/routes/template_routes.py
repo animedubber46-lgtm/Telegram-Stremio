@@ -45,7 +45,11 @@ async def admin_dashboard_page(request: Request, _: bool = Depends(require_auth)
 async def login_page(request: Request):
     if is_authenticated(request):
         return RedirectResponse(url="/", status_code=302)
-    return templates.TemplateResponse("login.html", _base_context(request))
+    return templates.TemplateResponse(
+    request=request,
+    name="login.html",
+    context=_base_context(request)
+)
 
 
 #----- Handle login submission
