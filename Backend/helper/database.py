@@ -45,7 +45,6 @@ class Database:
         return "Flex Anime Storage"
 
     def __init__(self, db_name: str = "dbFyvio"):
-    def __init__(self, db_name: str = "dbFyvio"):
         self.db_uris = Telegram.DATABASE
         self.db_name = db_name
 
