@@ -186,7 +186,11 @@ async def media_management_page(request: Request, media_type: str = "movie", cus
     ctx["current_user"] = get_current_user(request)
     ctx["media_type"] = media_type
     ctx["custom"] = custom
-    return templates.TemplateResponse("media_management.html", ctx)
+    return templates.TemplateResponse(
+    request=request,
+    name="media_management.html",
+    context=ctx
+)
 
 
 #----- Media edit page for a single title
