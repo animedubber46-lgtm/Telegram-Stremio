@@ -40,9 +40,16 @@ _count_cache = BoundedDict(500)
 class Database:
 
     def get_database_name(self, index: int) -> str:
+        """Return a valid MongoDB database name for each configured URI.
+
+        MongoDB database names cannot contain spaces, so underscores are used.
+        URI 0 is the tracking database; URI 1 is the first media-storage DB.
+        """
         if index == 0:
-            return "Anime F Anime Storage"
-        return "Flex Anime Storage"
+            return "Anime_F_Anime_Storage"
+        if index == 1:
+            return "Flex_Anime_Storage"
+        return f"Flex_Anime_Storage_{index}"
 
     def __init__(self, db_name: str = "dbFyvio"):
         self.db_uris = Telegram.DATABASE
@@ -211,7 +218,7 @@ class Database:
 
             db_key = "tracking" if index == 0 else f"storage_{index}"
             self.clients[db_key] = client
-            self.dbs[db_key] = client[self.db_name]
+            self.dbs[db_key] = client[self.get_database_name(index)]
 
             db_type = "Tracking" if index == 0 else f"Storage {index}"
             masked_uri = re.sub(r"://(.*?):.*?@", r"://\1:*****@", uri).split('?')[0]
