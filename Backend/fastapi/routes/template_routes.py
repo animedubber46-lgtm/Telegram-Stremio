@@ -173,7 +173,11 @@ async def dashboard_page(request: Request, _: bool = Depends(require_auth)):
         ctx["user_activity_initial"] = await get_activity_overview(1, 5)
     except Exception:
         ctx["user_activity_initial"] = {"users": [], "online_count": 0, "total": 0, "page": 1, "per_page": 5, "total_pages": 1}
-    return templates.TemplateResponse("dashboard.html", ctx)
+    return templates.TemplateResponse(
+    request=request,
+    name="dashboard.html",
+    context=ctx
+)
 
 
 #----- Media management shell (movie/tv)
