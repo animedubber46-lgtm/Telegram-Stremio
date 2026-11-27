@@ -23,7 +23,7 @@ templates = Jinja2Templates(directory="Backend/fastapi/templates")
 templates.env.globals["cover_url"] = resolve_cover_url
 
 
-#----- Shared template context (request, theme metadata) for every page
+# Shared template context
 def _base_context(request: Request) -> dict:
     theme_name = theme_key(request)
     return {
@@ -34,25 +34,30 @@ def _base_context(request: Request) -> dict:
     }
 
 
-#----- Admin dashboard shell
+# Admin dashboard shell
 async def admin_dashboard_page(request: Request, _: bool = Depends(require_auth)):
     ctx = _base_context(request)
     ctx["current_user"] = get_current_user(request)
-    return templates.TemplateResponse("admin_dashboard.html", ctx)
+    return templates.TemplateResponse(
+        request=request,
+        name="admin_dashboard.html",
+        context=ctx
+    )
 
 
-#----- Login form (redirects to home when already authenticated)
+# Login form
 async def login_page(request: Request):
     if is_authenticated(request):
         return RedirectResponse(url="/", status_code=302)
+
     return templates.TemplateResponse(
-    request=request,
-    name="login.html",
-    context=_base_context(request)
-)
+        request=request,
+        name="login.html",
+        context=_base_context(request)
+    )
 
 
-#----- Handle login submission
+# Handle login submission
 _FAILED_LOGINS = BoundedDict(1000)
 _LOGIN_MAX_FAILS = 5
 _LOGIN_WINDOW = 15 * 60
@@ -62,37 +67,53 @@ async def login_post(request: Request, username: str = Form(...), password: str 
     ip = client_ip_from(request)
     now = time.time()
     fails = [t for t in _FAILED_LOGINS.get(ip, []) if now - t < _LOGIN_WINDOW]
+
     if len(fails) >= _LOGIN_MAX_FAILS:
         ctx = _base_context(request)
         ctx["error"] = "Too many failed attempts. Try again in 15 minutes."
-        return templates.TemplateResponse("login.html", ctx, status_code=429)
+        return templates.TemplateResponse(
+            request=request,
+            name="login.html",
+            context=ctx,
+            status_code=429
+        )
+
     if verify_credentials(username, password):
         _FAILED_LOGINS.pop(ip, None)
         request.session["authenticated"] = True
         request.session["username"] = username
         request.session["sid"] = secrets.token_urlsafe(16)
         return RedirectResponse(url="/", status_code=302)
+
     _FAILED_LOGINS[ip] = fails + [now]
     ctx = _base_context(request)
     ctx["error"] = "Invalid credentials"
-    return templates.TemplateResponse("login.html", ctx)
+
+    return templates.TemplateResponse(
+        request=request,
+        name="login.html",
+        context=ctx
+    )
 
 
-#----- Clear the session and return to login
+# Logout
 async def logout(request: Request):
     revoke_session(request)
     return RedirectResponse(url="/login", status_code=302)
 
 
-#----- Persist the chosen theme and return to the referring page
+# Theme selection
 async def set_theme(request: Request, theme: str = Form(None)):
-    response = RedirectResponse(url=request.headers.get("referer", "/"), status_code=302)
+    response = RedirectResponse(
+        url=request.headers.get("referer", "/"),
+        status_code=302
+    )
     if theme and theme in get_all_themes():
         response.set_cookie("theme", theme, max_age=31536000, samesite="lax")
     return response
 
 
-#----- Main dashboard: aggregate DB stats and live/recent stream telemetry
+# Main dashboard
 async def dashboard_page(request: Request, _: bool = Depends(require_auth)):
     ctx = _base_context(request)
     ctx["current_user"] = get_current_user(request)
@@ -103,9 +124,11 @@ async def dashboard_page(request: Request, _: bool = Depends(require_auth)):
 
         now = time.time()
         PRUNE_SECONDS = 3
+
         for sid, info in list(ACTIVE_STREAMS.items()):
             status = info.get("status")
             last_ts = info.get("end_ts") or info.get("last_ts") or info.get("start_ts", now)
+
             if status in ("cancelled", "error", "finished") and (now - last_ts > PRUNE_SECONDS):
                 info["duration"] = round(now - info.get("start_ts", now), 1)
                 info["stream_id"] = sid
@@ -169,36 +192,48 @@ async def dashboard_page(request: Request, _: bool = Depends(require_auth)):
         }
 
     ctx["system_stats"] = system_stats
+
     try:
         ctx["user_activity_initial"] = await get_activity_overview(1, 5)
     except Exception:
-        ctx["user_activity_initial"] = {"users": [], "online_count": 0, "total": 0, "page": 1, "per_page": 5, "total_pages": 1}
+        ctx["user_activity_initial"] = {
+            "users": [],
+            "online_count": 0,
+            "total": 0,
+            "page": 1,
+            "per_page": 5,
+            "total_pages": 1
+        }
+
     return templates.TemplateResponse(
-    request=request,
-    name="dashboard.html",
-    context=ctx
-)
+        request=request,
+        name="dashboard.html",
+        context=ctx
+    )
 
 
-#----- Media management shell (movie/tv)
+# Media management shell
 async def media_management_page(request: Request, media_type: str = "movie", custom: bool = False, _: bool = Depends(require_auth)):
     ctx = _base_context(request)
     ctx["current_user"] = get_current_user(request)
     ctx["media_type"] = media_type
     ctx["custom"] = custom
+
     return templates.TemplateResponse(
-    request=request,
-    name="media_management.html",
-    context=ctx
-)
+        request=request,
+        name="media_management.html",
+        context=ctx
+    )
 
 
-#----- Media edit page for a single title
+# Edit media page
 async def edit_media_page(request: Request, tmdb_id: int, db_index: int, media_type: str, _: bool = Depends(require_auth)):
     try:
         media_details = await db.get_document(media_type, tmdb_id, db_index)
         if not media_details:
             raise HTTPException(status_code=404, detail="Media not found")
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -212,58 +247,93 @@ async def edit_media_page(request: Request, tmdb_id: int, db_index: int, media_t
         "media_details": media_details,
         "api_token": api_tokens[0].get("token") if api_tokens else None,
     })
-    return templates.TemplateResponse("media_edit.html", ctx)
+
+    return templates.TemplateResponse(
+        request=request,
+        name="media_edit.html",
+        context=ctx
+    )
 
 
-#----- Subscription management shell
+# Subscription management
 async def admin_subscriptions_page(request: Request, _: bool = Depends(require_auth)):
     ctx = _base_context(request)
     ctx["current_user"] = get_current_user(request)
-    return templates.TemplateResponse("subscriptions_manage.html", ctx)
+
+    return templates.TemplateResponse(
+        request=request,
+        name="subscriptions_manage.html",
+        context=ctx
+    )
 
 
-#----- Access management shell
+# Access management
 async def admin_access_page(request: Request, _: bool = Depends(require_auth)):
     ctx = _base_context(request)
     ctx["current_user"] = get_current_user(request)
-    return templates.TemplateResponse("access_manage.html", ctx)
+
+    return templates.TemplateResponse(
+        request=request,
+        name="access_manage.html",
+        context=ctx
+    )
 
 
-#----- Content requests shell (admin)
+# Content requests
 async def admin_requests_page(request: Request, _: bool = Depends(require_auth)):
     ctx = _base_context(request)
     ctx["current_user"] = get_current_user(request)
-    return templates.TemplateResponse("requests_manage.html", ctx)
+
+    return templates.TemplateResponse(
+        request=request,
+        name="requests_manage.html",
+        context=ctx
+    )
 
 
-#----- Public request page (no auth)
+# Public request page
 async def public_request_page(request: Request):
     ctx = _base_context(request)
     ctx["is_authenticated"] = is_authenticated(request)
-    return templates.TemplateResponse("request_public.html", ctx)
+
+    return templates.TemplateResponse(
+        request=request,
+        name="request_public.html",
+        context=ctx
+    )
 
 
-#----- Custom catalogs shell
+# Custom catalogs
 async def custom_catalogs_page(request: Request, _: bool = Depends(require_auth)):
     ctx = _base_context(request)
     ctx["current_user"] = get_current_user(request)
-    return templates.TemplateResponse("custom_catalogs.html", ctx)
+
+    return templates.TemplateResponse(
+        request=request,
+        name="custom_catalogs.html",
+        context=ctx
+    )
 
 
-#----- Tools shell (WebUI replacement for scan/rescan/dbcheck commands)
+# Tools page
 async def tools_page(request: Request, _: bool = Depends(require_auth)):
     ctx = _base_context(request)
     ctx["current_user"] = get_current_user(request)
-    #----- Bot Admin Manager needs a session string AND more than one bot token
     ctx["userbot_configured"] = botmod.Userbot is not None
     ctx["multi_token_available"] = len(multi_clients) > 1
-    return templates.TemplateResponse("tools.html", ctx)
+
+    return templates.TemplateResponse(
+        request=request,
+        name="tools.html",
+        context=ctx
+    )
 
 
-#----- Settings page with current config and database list
+# Settings page
 async def settings_page(request: Request, _: bool = Depends(require_auth)):
     settings = SettingsManager.current().to_dict()
     settings["admin_password"] = ""
+
     try:
         settings["database_list"] = db.get_database_list()
     except Exception:
@@ -272,7 +342,10 @@ async def settings_page(request: Request, _: bool = Depends(require_auth)):
     titles = settings.get("channel_titles") or {}
     if not isinstance(titles, dict):
         titles = {}
-    settings["channel_titles"] = {str(k): str(v) for k, v in titles.items() if k and v}
+
+    settings["channel_titles"] = {
+        str(k): str(v) for k, v in titles.items() if k and v
+    }
 
     ctx = _base_context(request)
     ctx.update({
@@ -281,4 +354,9 @@ async def settings_page(request: Request, _: bool = Depends(require_auth)):
         "userbot_configured": botmod.Userbot is not None,
         "formatter_presets": PRESETS,
     })
-    return templates.TemplateResponse("settings.html", ctx)
+
+    return templates.TemplateResponse(
+        request=request,
+        name="settings.html",
+        context=ctx
+    )
